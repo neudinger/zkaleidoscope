@@ -1,0 +1,19 @@
+include "setup_phase.fbs";
+include "proving_phase.fbs";
+include "challenge_phase.fbs";
+
+
+// --- TRANSIENT (Session Context / Debugging) ---
+// Holds the entire state of an auth session
+
+table Transient {
+    setup: Setup;          // The public keys/commitments
+    challenge: Challenge;  // The server's challenge
+    proving: Proving;      // The client's response
+    
+    // Extra debug info
+    session_id: string;
+    timestamp: ulong;
+}
+
+root_type Transient;

@@ -1,0 +1,13 @@
+// --- CHALLENGE (Interactive Phase) ---
+// Server -> Client message to initiate the proof
+
+table Challenge {
+    // ECC: Random points/scalars
+    ecc_coordinates: [string]; 
+    
+    // Lattice: Random vector challenge (or seed)
+    lattice_challenge: [ubyte]; 
+    
+    // STARK: Usually just a random seed/nonce
+    stark_nonce: [ubyte];
+}

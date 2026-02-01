@@ -1,0 +1,28 @@
+// --- PROVING (Authentication Phase) ---
+
+//  ECC Proof (Matches your original 'Proving' fields)
+table EccProof {
+    nonce: string;     // The response/nonce
+    challenge: string; // The challenge (re-echoed or signed)
+    salt: string;
+}
+
+// 2. Lattice Proof (Generic vector response)
+table LatticeProof {
+    response_vector: [ubyte]; // Vector z
+    hint: [ubyte];            // Optional hints
+}
+
+// 3. Stark Proof (Serialized bytes)
+table StarkProof {
+    proof_bytes: [ubyte];     // The big binary blob
+}
+
+union ProofPayload { EccProof, LatticeProof, StarkProof }
+
+// The generic Proving message sent from Client -> Server
+table Proving {
+    proof: ProofPayload;
+}
+
+root_type Proving;

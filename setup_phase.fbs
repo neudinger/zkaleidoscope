@@ -1,0 +1,17 @@
+include "auth_store.fbs";
+
+// ==========================================================
+// 4. PROTOCOL LAYER (Wire Messages: Client <-> Server)
+// ==========================================================
+
+// --- SETUP (Registration Phase) ---
+// This message acts as the "Enrollment" packet sent by the Client.
+// It wraps the exact same data structures used in storage.
+
+table Setup {
+    // We reuse ZkDataType so the server can just deserialize this
+    // and save it directly into the UserAuthBlob.
+    payload: ZkDataType;
+}
+
+root_type Setup;

@@ -1,0 +1,210 @@
+// auth_store.fbs
+namespace Auth;
+
+// ==========================================================
+// 1. ENUMS & POLICIES
+// ==========================================================
+
+// Defines how the user must authenticate
+enum AuthPolicy : ubyte {
+    // User can use EITHER Password OR Fido (Standard)
+    Or_Permissive = 0,
+    
+    // User MUST use Password AND Fido (Channel Binding)
+    // The Fido signature must sign the ZK proof hash.
+    And_Strict_2FA = 1
+}
+
+// Defines where the ZK Secret (Witness) comes from
+enum SecretSource : ubyte {
+    // Standard: User types a string (Memory-only)
+    UserPassword = 0,
+    
+    // Hardware: Secret = PRF(FidoKey, Salt)
+    // Used for "Seed & Prove" mode via TPM or YubiKey PRF extension.
+    HardwarePrf = 1 
+}
+
+// Distinguishes between Roaming (USB/NFC) and Platform (TPM/TouchID)
+enum FidoAttachment : ubyte {
+    CrossPlatform = 0, 
+    Platform = 1       
+}
+
+// ==========================================================
+// 2. STARK IMPLEMENTATION (Post-Quantum Hash-Based)
+// ==========================================================
+
+table ZkStarkData {
+    salt: string;
+    
+    // The "Commitment" to the password trace.
+    // [Val; 4] where Val is Goldilocks (u64).
+    commitment: [ulong]; 
+    
+    // Argon2 Parameters used to derive the initial secret
+    m_cost: uint32 = 4096;
+    t_cost: uint32 = 3;
+    p_cost: uint32 = 1;
+
+    // Protocol version
+    version: ubyte = 1;
+}
+
+union ZkStarkAlgo { ZkStarkData }
+
+table ZkStarkCredential {
+    algo: ZkStarkAlgo;
+}
+
+// ==========================================================
+// 3. LATTICE IMPLEMENTATIONS (Post-Quantum Structured)
+// ==========================================================
+
+// A. Standard SIS (Short Integer Solution)
+table SisBasicData {
+    salt: string;
+    public_key_t: [ubyte]; 
+    matrix_seed: [ubyte];
+}
+
+// B. SIS with NTT (Polynomial Optimization)
+table SisNttData {
+    salt: string;
+    public_key_t: [ubyte]; 
+    matrix_seed: [ubyte];
+}
+
+// C. LaBRADOR (Recursive R1CS)
+table LabradorData {
+    salt: string;
+    public_key_t: [ubyte];
+    instance_id: ubyte;
+}
+
+// D. LWE (Learning With Errors)
+table LweData {
+    salt: string;
+    public_vector_b: [ubyte]; 
+    matrix_seed: [ubyte];
+    param_id: ubyte = 1; 
+}
+
+
+// E. NTRU (Nth Degree Truncated Polynomial Ring)
+table NtruData {
+    salt: string;
+    
+    // The public polynomial 'h' (where h = f/g mod q)
+    public_key_h: [ubyte]; 
+    
+    // Parameter set identifier (e.g., 1=ntru-hps2048509, 2=ntru-hrss701)
+    param_id: ubyte = 1;
+}
+
+// The Lattice Union: Pick exactly one math approach
+union LatticeAlgo { SisBasicData, SisNttData, LabradorData, LweData, NtruData }
+
+table ZkLatticeCredential {
+    algo: LatticeAlgo;
+}
+
+// ==========================================================
+// 4. ECCDLEQ IMPLEMENTATION (Standard Pre-Quantum)
+// ==========================================================
+// It is Chaum Pedersen Non-Interactive Zero-Knowledge Proof (NIZK)
+// for the equality (EQ) of discrete logarithms (DL) across groups
+
+table EccDLEQZkData {
+    salt: string;
+    curve_names: [string];
+    postulate_coordinates: [string];
+    commitment_coordinates: [string];
+}
+
+// The Lattice Union: Pick exactly one math approach
+union ZkEccAlgo { EccDLEQData }
+
+table ZkEccCredential {
+    algo: ZkEccAlgo;
+}
+
+// ==========================================================
+// 5. CREDENTIAL TYPES
+// ==========================================================
+
+// Polymorphic ZK Data: Switch between ECCDLEQ, Lattice, or STARK
+union ZkDataType { ZkEccCredential, ZkLatticeCredential, ZkStarkCredential }
+
+table ZkCredential {
+    // The specific ZK math data
+    data: ZkDataType; 
+    
+    created_at: ulong;
+    
+    // How do we generate the proof? (Memory or Hardware)
+    source: SecretSource = UserPassword;
+    
+    // If source == HardwarePrf, this ID links to the specific device in 'fido_devices'
+    linked_fido_id: [ubyte]; 
+}
+
+// Legacy Password Support (bcrypt/argon2 hash)
+table LegacyCredential {
+    hash: string;       
+    algorithm: string;
+}
+
+// "No Password" state (User deleted password, relies purely on FIDO or Federation)
+table NoCredential {
+    disabled_at: ulong;
+}
+
+// The "Something You Know" Slot
+union PasswordType { LegacyCredential, ZkCredential, NoCredential }
+
+// ==========================================================
+// 6. FIDO & RECOVERY STRUCTURES
+// ==========================================================
+
+table FidoDevice {
+    credential_id: [ubyte];
+    public_key: [ubyte];    // COSE encoded key
+    sign_count: uint32;
+    nickname: string;
+    transports: ubyte;
+    
+    attachment: FidoAttachment = CrossPlatform; 
+    
+    // Does it support the PRF extension? (Critical for Seed & Prove)
+    supports_prf: bool = false;
+}
+
+table BackupCode {
+    hash: string; // Hash of the code (never store raw codes)
+    is_used: bool;
+}
+
+// ==========================================================
+// 7. ROOT OBJECT (DATABASE BLOB)
+// ==========================================================
+
+table UserAuthBlob {
+    // Version
+    version: ubyte = 0;
+    // 1. Primary Auth (Mutable: can upgrade from Legacy -> ZK)
+    password: PasswordType;
+    
+    // 2. Secondary/Alternative Auth (Append-only list)
+    fido_devices: [FidoDevice];
+    
+    // 3. Emergency Access
+    backup_codes: [BackupCode];
+    
+    // 4. Security Policy
+    policy: AuthPolicy = Or_Permissive;
+    
+    last_updated: ulong;
+}
+
+root_type UserAuthBlob;
